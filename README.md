@@ -351,6 +351,12 @@ Ideas for later, not implemented yet:
 1. **Remote monitoring** – the daily run could ping an external service (e.g. healthchecks.io) so the maintainer gets an email when a PC stops reporting or reports a problem. Sends data to a third party, so it needs a decision on what is transmitted.
 2. **Evaluate Winget-AutoUpdate (WAU)** – open-source tool (github.com/Romanitho/Winget-AutoUpdate) that does the daily winget update as SYSTEM with notifications and an allow-list. Possible replacement for the program-update part of `02_update-windows.ps1` (the PC-Check would stay).
 3. **Linux automatic updates** – enable `unattended-upgrades` optionally from `01_install-linux.sh` instead of writing a separate Linux update script.
+4. **TODO: fully secure setup of the daily update** – the current task runs elevated *in the user's context* and resolves `winget` via the user's PATH, so malware already running as that user could hijack the elevated run (see `CLAUDE.md`, `02_update-windows.ps1` architecture point 3). Steps to close this, most effective first:
+   1. **Standard user for everyday work** – the person works with a normal account; a separate local admin account is used only for installs/`-Register`. Biggest single gain, independent of this repo (no silent elevation possible for malware at all).
+   2. **Run the update task as SYSTEM** instead of the user (`New-ScheduledTaskPrincipal -UserId "SYSTEM" -RunLevel Highest`), calling winget by its protected path (`C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_*_x64__8wekyb3d8bbwe\winget.exe`, newest version) instead of via PATH. Caveats to test: per-user installs (e.g. VS Code user setup) aren't visible to SYSTEM; winget under SYSTEM is officially "best effort". Alternative: adopt Winget-AutoUpdate (item 2), which already does exactly this.
+   3. **Split elevated and non-elevated work** – only `winget upgrade` runs elevated; health check and notification run in a second, non-elevated task in the user's session (the toast only works there anyway once the update task runs as SYSTEM).
+   4. **Verify the folder ACL** – `-Status` should check that `C:\Program Files\install-assistant` and the script are not writable by `Users`/`Authenticated Users` and warn otherwise.
+   5. **Optional: sign the script** (Authenticode) and use `-ExecutionPolicy AllSigned` in the task instead of `Bypass`, so a modified copy no longer runs at all.
 
 ---
 
