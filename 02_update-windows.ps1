@@ -91,8 +91,12 @@ $OkCodes              = @(0, -1978335189, -1978335106, 3010)
 $NeustartCodes        = @(-1978335106, 3010)
 $NichtInstalliertCode = -1978335212   # also returned by "winget list" when nothing matches
 
+# All catalog IDs come from the "winget" community source. Pinning
+# --source winget keeps winget from also querying the "msstore" source, which
+# fails with 0x8A15005E (-1978335138, "server certificate did not match")
+# when the HTTPS connection is inspected (antivirus web shield, proxy).
 function Winget-Aktualisiere([string]$ID) {
-    $ausgabe = winget upgrade --id $ID --exact --silent `
+    $ausgabe = winget upgrade --id $ID --exact --source winget --silent `
         --accept-package-agreements --accept-source-agreements 2>&1
     if (($OkCodes -notcontains $LASTEXITCODE) -and ($LASTEXITCODE -ne $NichtInstalliertCode)) {
         Write-Host "  winget output:" -ForegroundColor DarkGray
@@ -105,7 +109,7 @@ function Winget-Aktualisiere([string]$ID) {
 # and "up to date" both return $NichtInstalliertCode (no match). Exit-code
 # based on purpose, so it doesn't depend on winget's localized table output.
 function Hat-Update([string]$ID) {
-    winget list --id $ID --exact --upgrade-available --accept-source-agreements 2>&1 | Out-Null
+    winget list --id $ID --exact --source winget --upgrade-available --accept-source-agreements 2>&1 | Out-Null
     return ($LASTEXITCODE -eq 0)
 }
 

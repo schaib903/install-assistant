@@ -23,14 +23,18 @@ function Pruefe-Pfade([string[]]$Pfade) {
     return $false
 }
 
+# All catalog IDs come from the "winget" community source. Pinning
+# --source winget keeps winget from also querying the "msstore" source, which
+# fails with 0x8A15005E (-1978335138, "server certificate did not match")
+# when the HTTPS connection is inspected (antivirus web shield, proxy).
 function Pruefe-Winget([string]$ID) {
-    $out  = winget list --id $ID --exact --accept-source-agreements 2>&1
+    $out  = winget list --id $ID --exact --source winget --accept-source-agreements 2>&1
     $text = ($out -join " ")
     return ($text -notmatch "(No installed|Kein installiertes)") -and ($text -match [regex]::Escape($ID))
 }
 
 function Winget-Installiere([string]$ID) {
-    $ausgabe = winget install --id $ID --exact --silent `
+    $ausgabe = winget install --id $ID --exact --source winget --silent `
         --accept-package-agreements --accept-source-agreements 2>&1
     if ($OkCodes -notcontains $LASTEXITCODE) {
         Write-Host "  winget output:" -ForegroundColor DarkGray

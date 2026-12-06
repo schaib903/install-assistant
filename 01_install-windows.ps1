@@ -29,14 +29,21 @@ function Pruefe-Pfade([string[]]$Pfade) {
     return $false
 }
 
+# All catalog IDs come from the "winget" community source. Pinning
+# --source winget keeps winget from also querying the "msstore" source, which
+# fails with 0x8A15005E (-1978335138, "server certificate did not match")
+# when the HTTPS connection is inspected (antivirus web shield, proxy).
 function Pruefe-Winget([string]$ID) {
-    $out  = winget list --id $ID --exact --accept-source-agreements 2>&1
+    $out  = winget list --id $ID --exact --source winget --accept-source-agreements 2>&1
     $text = ($out -join " ")
     return ($text -notmatch "(No installed|Kein installiertes)") -and ($text -match [regex]::Escape($ID))
 }
 
-function Winget-Installiere([string]$ID) {
-    winget install --id $ID --exact --silent `
+# $Quelle = "" searches all sources - used for the user's own additional IDs,
+# which may come from msstore.
+function Winget-Installiere([string]$ID, [string]$Quelle = "winget") {
+    $quellArgs = if ($Quelle) { @("--source", $Quelle) } else { @() }
+    winget install --id $ID --exact --silent @quellArgs `
         --accept-package-agreements --accept-source-agreements 2>&1 | Out-Null
     return $LASTEXITCODE
 }
@@ -460,7 +467,7 @@ if ($null -ne $GewuenshtePython) {
 
 foreach ($z in $ZusatzProgramme) {
     Write-Host "  Installing $($z.Name) ..." -ForegroundColor Cyan
-    $code = Winget-Installiere $z.ID
+    $code = Winget-Installiere $z.ID ""
     if ($OkCodes -contains $code) {
         Write-Host "  [OK] $($z.Name) installed successfully" -ForegroundColor Green
         [void]$Erfolg.Add($z.Name)
