@@ -37,7 +37,7 @@ Usage:
 
 > **Note:** If PowerShell refuses to run with an execution policy error, see [Execution Policy](#prerequisites) under Prerequisites.
 
-## Updating Programs
+## Updating Programs and PC-Check
 
 `02_update-windows.ps1` keeps only the **catalog programs** from `01_install-windows.ps1` up to date (via `winget upgrade`) – not every winget package on the machine. Programs that aren't installed are skipped; winget itself decides whether an update is needed (already-current programs are reported as "already up to date", not an error).
 
@@ -46,18 +46,38 @@ Usage:
 .\02_update-windows.ps1
 ```
 
-At the end of a manual run, the script asks (if not already set up) whether it should run automatically **every week** (every Monday, 9:00 AM) via the Windows Task Scheduler. Alternatively, use the parameters directly:
+At the end of a manual run, the script asks (if not already set up) whether it should run automatically **every day** (10:00 AM, caught up later if the PC was off) via the Windows Task Scheduler, and puts a **"PC-Check"** shortcut on the desktop. Alternatively, use the parameters directly:
 
 ```powershell
-.\02_update-windows.ps1 -Register     # sets up the weekly task without asking
-.\02_update-windows.ps1 -Status       # shows whether the task is registered, and its last/next run
-.\02_update-windows.ps1 -Unregister   # removes the scheduled task again
+.\02_update-windows.ps1 -Register     # sets up the daily task + desktop shortcut without asking
+.\02_update-windows.ps1 -Check        # PC-Check (German, for end users) - what the desktop shortcut runs
+.\02_update-windows.ps1 -Status       # shows whether the task is registered, its last/next run and last result
+.\02_update-windows.ps1 -Unregister   # removes the task, the stable copy, status.json and the shortcut
 .\02_update-windows.ps1 -Silent       # unattended run without prompts (used by the scheduled task)
 ```
 
-> **Note:** For reliable unattended updates of programs that require elevation, the scheduled task runs with the highest privileges. Setting up the task (`-Register` or the prompt at the end) therefore only works reliably if PowerShell was started as Administrator for that step.
+### PC-Check (desktop shortcut)
 
-> **Note on the stable copy:** `-Register` copies `02_update-windows.ps1` to `%LOCALAPPDATA%\install-assistant\02_update-windows.ps1` and points the scheduled task at that copy, not at the script's original location. That means you can safely delete or move the cloned repo folder afterward without breaking the weekly task. Re-running `-Register` (e.g. after pulling an updated version of this script) refreshes the copy. Running `-Unregister` removes both the scheduled task and the stable copy; `-Status` shows exactly which path the task is currently pointing at.
+Meant for end users without IT knowledge, so its output is **German**. It shows a traffic light per item and an overall verdict:
+
+| Area | Red / yellow when … |
+|---|---|
+| Programs | updates available, last automatic run older than 3 days or failed, task not set up |
+| Windows version | Windows 10, or the Windows 11 version is out of support (dates in `$SupportEnde`) |
+| Windows Update | updates pending; last successful install older than 40 / 60 days |
+| Reboot | reboot pending, or no reboot for more than 14 days |
+| Antivirus | no active antivirus, signatures outdated, Defender real-time protection off |
+| Firewall | Windows Firewall off for a network profile (unless a third-party firewall is active) |
+| BitLocker | system drive not encrypted (other drives only as info) |
+| Disk space | every drive with total / used / free / % free; red below 10 % free |
+
+Afterwards it offers to install program updates right away (by starting the scheduled task – no UAC prompt) and to open Windows Update if Windows updates or a reboot are pending.
+
+The **daily unattended run** writes its result to `%ProgramFiles%\install-assistant\status.json`, runs the same checks and shows a **Windows notification only if something is red** – so the user doesn't have to remember to click the shortcut.
+
+> **Note:** For reliable unattended updates of programs that require elevation, the scheduled task runs with the highest privileges. Setting up the task (`-Register` or the prompt at the end) therefore only works reliably if PowerShell was started as Administrator for that step. This assumes the user is an administrator on the machine (typical for a personal notebook).
+
+> **Note on the stable copy:** `-Register` copies `02_update-windows.ps1` to `%ProgramFiles%\install-assistant\02_update-windows.ps1` and points the scheduled task and the desktop shortcut at that copy, not at the script's original location. That means you can safely delete or move the cloned repo folder afterward. Re-running `-Register` (e.g. after pulling an updated version of this script) refreshes the copy and replaces the old weekly task (and the old copy under `%LOCALAPPDATA%`) from earlier versions. The copy deliberately lives in Program Files: the task runs it with Administrator rights, so it must not be in a folder that normal programs can write to.
 
 > **Note:** If PowerShell refuses to run with an execution policy error, see [Execution Policy](#prerequisites) under Prerequisites.
 
@@ -98,18 +118,20 @@ A fresh Windows install doesn't have Git yet, so the repo can't be cloned there.
 
 ## Included Programs
 
-| Program | Windows | Linux |
-|---|---|---|
-| Firefox | ✅ (language auto-matched, see below) | ✅ |
-| Google Chrome | ✅ | ✅ |
-| Brave Browser | ✅ | ✅ (own apt repo) |
-| Notepad++ | ✅ | ❌ (Windows only) |
-| VLC | ✅ | ✅ |
-| 7-Zip | ✅ | ✅ (p7zip-full) |
-| Adobe Acrobat Reader | ✅ | ❌ (no official Linux reader anymore) |
-| VS Code | ✅ | ✅ (Microsoft repo) |
-| Git | ✅ | ✅ |
-| Python 3.10–3.13 | ✅ | ✅ (deadsnakes PPA) |
+Two profiles: **Office** is always offered; **Developer** only if you answer yes at startup or pass `-Developer` (Windows) / `--developer` (Linux).
+
+| Program | Profile | Windows | Linux |
+|---|---|---|---|
+| Firefox | Office | ✅ (language auto-matched, see below) | ✅ |
+| Google Chrome | Office | ✅ | ✅ |
+| Brave Browser | Office | ✅ | ✅ (own apt repo) |
+| Notepad++ | Office | ✅ | ❌ (Windows only) |
+| VLC | Office | ✅ | ✅ |
+| 7-Zip | Office | ✅ | ✅ (p7zip-full) |
+| Adobe Acrobat Reader | Office | ✅ | ❌ (no official Linux reader anymore) |
+| VS Code | Developer | ✅ | ✅ (Microsoft repo) |
+| Git | Developer | ✅ | ✅ |
+| Python 3.10–3.13 | Developer | ✅ | ✅ (deadsnakes PPA) |
 
 > **Note on language:** all Windows packages except Firefox are language-neutral and automatically follow your Windows display language. Firefox's winget package is hardcoded to English (en-US); `01_install-windows.ps1` detects a German Windows display language and installs the separate German build (`Mozilla.Firefox.de`) instead — no configuration needed.
 
@@ -148,7 +170,8 @@ A fresh Windows install doesn't have Git yet, so the repo can't be cloned there.
 Open a terminal (PowerShell) as a normal user and run:
 
 ```powershell
-.\01_install-windows.ps1
+.\01_install-windows.ps1              # asks whether to include the developer tools
+.\01_install-windows.ps1 -Developer   # includes them without asking
 ```
 
 > **Note:** The script requests Administrator rights itself at startup (a single UAC prompt) so that individual program installs don't each pop up their own confirmation dialog. If you decline the prompt, the script continues without elevation, and some installs may then show extra prompts of their own.
@@ -159,7 +182,8 @@ Make the script executable and run it:
 
 ```bash
 chmod +x 01_install-linux.sh
-./01_install-linux.sh
+./01_install-linux.sh               # asks whether to include the developer tools
+./01_install-linux.sh --developer   # includes them without asking
 ```
 
 > **Important (transfer from Windows):** If the file was created on Windows and
@@ -177,10 +201,11 @@ chmod +x 01_install-linux.sh
 ```
 1. Platform and package manager are detected
 2. System information is shown (hostname, OS, RAM, CPU)
+   Profile: include the developer tools? (Office is always included)
 3. Each program is checked for installation  →  ✅ / ❌
 4. Selection: which of the missing programs should be installed?
    (individual numbers, "all", or "none")
-5. Python version overview  →  select the desired version (or none)
+5. Python version overview  →  select the desired version (or none) – developer profile only
 6. Prompt: install additional freeware that isn't on the
    list? (name + winget ID or apt package name)
 7. Summary of all selected programs  →  single confirmation (Y/N)
@@ -316,6 +341,16 @@ The scripts are deliberately structured linearly so that changes are easy to mak
   entry of name + winget ID or apt package name)
 - Adobe Acrobat Reader is only included in the Windows script, since Adobe no longer
   offers an official reader for Linux
+
+---
+
+## Open Items
+
+Ideas for later, not implemented yet:
+
+1. **Remote monitoring** – the daily run could ping an external service (e.g. healthchecks.io) so the maintainer gets an email when a PC stops reporting or reports a problem. Sends data to a third party, so it needs a decision on what is transmitted.
+2. **Evaluate Winget-AutoUpdate (WAU)** – open-source tool (github.com/Romanitho/Winget-AutoUpdate) that does the daily winget update as SYSTEM with notifications and an allow-list. Possible replacement for the program-update part of `02_update-windows.ps1` (the PC-Check would stay).
+3. **Linux automatic updates** – enable `unattended-upgrades` optionally from `01_install-linux.sh` instead of writing a separate Linux update script.
 
 ---
 

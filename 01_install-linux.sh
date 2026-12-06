@@ -4,6 +4,15 @@
 # Note: file must use Unix line endings (LF). On Windows:
 #   Convert with: dos2unix 01_install-linux.sh
 #   Or: sed -i 's/\r//' 01_install-linux.sh
+# Two profiles: "office" (always offered) and "developer" (VS Code, Git,
+# Python - only offered with --developer or if the user says yes at startup).
+
+DEVELOPER=false
+for arg in "$@"; do
+    case "$arg" in
+        --developer) DEVELOPER=true ;;
+    esac
+done
 
 # ─── Colors ───────────────────────────────────────────────────────────────
 
@@ -77,6 +86,8 @@ printf "  %-12s %s\n" "CPU:"       "$CPU_V"
 # Format: PROG_NAMEN[i], PROG_CMDS[i], PROG_PAKETE[i], PROG_SONDER[i]
 # PROG_SONDER: "" = plain apt, "chrome" = Google Chrome, "vscode" = VS Code,
 #              "brave" = Brave Browser
+# PROG_PROFIL: "office" = always offered, "developer" = only with the
+#              developer profile (same index as the other arrays)
 # Note: Adobe Acrobat Reader is deliberately not offered here - Adobe has not
 # shipped an official Linux reader for years (Windows only, see
 # 01_install-windows.ps1).
@@ -85,8 +96,36 @@ PROG_NAMEN=("Firefox" "Google Chrome" "Brave Browser" "VLC" "7-Zip" "VS Code" "G
 PROG_CMDS=( "firefox" "google-chrome" "brave-browser"  "vlc" "7z"   "code"    "git")
 PROG_PAKETE=("firefox" "google-chrome-stable" "brave-browser" "vlc" "p7zip-full" "code" "git")
 PROG_SONDER=("" "chrome" "brave" "" "" "vscode" "")
+PROG_PROFIL=("office" "office" "office" "office" "office" "developer" "developer")
 
 PYTHON_VERSIONEN=("3.10" "3.11" "3.12" "3.13")
+
+# ─── Profile selection ──────────────────────────────────────────────────────
+
+abschnitt "Profile"
+echo ""
+office_liste=""; dev_liste=""
+for i in "${!PROG_NAMEN[@]}"; do
+    if [[ "${PROG_PROFIL[$i]}" == "office" ]]; then
+        office_liste+="${office_liste:+, }${PROG_NAMEN[$i]}"
+    else
+        dev_liste+="${dev_liste:+, }${PROG_NAMEN[$i]}"
+    fi
+done
+echo -e "  ${WEISS}Office:    ${office_liste}${RESET}"
+echo -e "  ${GRAU}Developer: ${dev_liste}, Python${RESET}"
+echo ""
+
+if $DEVELOPER; then
+    echo -e "  ${GRUEN}Developer tools enabled (--developer).${RESET}"
+else
+    read -rp "  Also offer the developer tools? (Y/N): " antwort_dev
+    [[ "$antwort_dev" =~ ^[yY]$ ]] && DEVELOPER=true
+fi
+
+if ! $DEVELOPER; then
+    PYTHON_VERSIONEN=()
+fi
 
 # ─── Check installation status ──────────────────────────────────────────────
 
@@ -98,6 +137,9 @@ FEHLENDE_PAKETE=()
 FEHLENDE_SONDER=()
 
 for i in "${!PROG_NAMEN[@]}"; do
+    if ! $DEVELOPER && [[ "${PROG_PROFIL[$i]}" != "office" ]]; then
+        continue
+    fi
     name="${PROG_NAMEN[$i]}"
     cmd="${PROG_CMDS[$i]}"
     printf "  Checking %-22s ..." "$name"
@@ -111,13 +153,15 @@ for i in "${!PROG_NAMEN[@]}"; do
     fi
 done
 
-# Check Python versions
-echo ""
-echo -e "  ${WEISS}Python versions:${RESET}"
-echo ""
-
+# Check Python versions (developer profile only; PYTHON_VERSIONEN is empty otherwise)
 PY_OK=()
 PY_FEHLT=()
+
+if $DEVELOPER; then
+    echo ""
+    echo -e "  ${WEISS}Python versions:${RESET}"
+    echo ""
+fi
 
 for ver in "${PYTHON_VERSIONEN[@]}"; do
     if ist_installiert "python${ver}" || paket_installiert "python${ver}"; then
@@ -198,7 +242,9 @@ fi
 GEWUENSCHTE_PYTHON=""
 echo ""
 
-if [[ ${#PY_FEHLT[@]} -gt 0 ]]; then
+if ! $DEVELOPER; then
+    :   # Office profile: no Python
+elif [[ ${#PY_FEHLT[@]} -gt 0 ]]; then
     echo -e "  Available to install:"
     for i in "${!PYTHON_VERSIONEN[@]}"; do
         ver="${PYTHON_VERSIONEN[$i]}"

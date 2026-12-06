@@ -5,6 +5,13 @@
 # installs that need Administrator rights don't each trigger their own
 # confirmation dialog. If elevation is declined, the script continues
 # without it - some installs may then show extra prompts of their own.
+# Two profiles: "Office" (always offered) and "Developer" (VS Code, Git,
+# Python - only offered if -Developer is passed or the user says yes to the
+# question at startup).
+
+param(
+    [switch]$Developer
+)
 
 $ProgressPreference    = "SilentlyContinue"
 $ErrorActionPreference = "Continue"
@@ -52,9 +59,10 @@ $IstElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.Windows
 if (-not $IstElevated) {
     Write-Host ""
     Write-Host "  Requesting Administrator rights (one prompt) so installs don't each ask separately ..." -ForegroundColor Cyan
+    $weitereArgumente = if ($Developer) { " -Developer" } else { "" }
     try {
         Start-Process -FilePath "powershell.exe" `
-            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"" `
+            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"$weitereArgumente" `
             -Verb RunAs -ErrorAction Stop
         exit 0
     } catch {
@@ -102,6 +110,7 @@ $FirefoxID = if ((Get-UICulture).TwoLetterISOLanguageName -eq "de") { "Mozilla.F
 $Programme = @(
     @{
         Name  = "Firefox"
+        Profil = "Office"
         ID    = $FirefoxID
         Pfade = @(
             "$env:ProgramFiles\Mozilla Firefox\firefox.exe",
@@ -110,6 +119,7 @@ $Programme = @(
     }
     @{
         Name  = "Google Chrome"
+        Profil = "Office"
         ID    = "Google.Chrome"
         Pfade = @(
             "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
@@ -118,6 +128,7 @@ $Programme = @(
     }
     @{
         Name  = "Brave Browser"
+        Profil = "Office"
         ID    = "Brave.Brave"
         Pfade = @(
             "$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe",
@@ -127,6 +138,7 @@ $Programme = @(
     }
     @{
         Name  = "Notepad++"
+        Profil = "Office"
         ID    = "Notepad++.Notepad++"
         Pfade = @(
             "$env:ProgramFiles\Notepad++\notepad++.exe",
@@ -135,6 +147,7 @@ $Programme = @(
     }
     @{
         Name  = "VLC"
+        Profil = "Office"
         ID    = "VideoLAN.VLC"
         Pfade = @(
             "$env:ProgramFiles\VideoLAN\VLC\vlc.exe",
@@ -143,6 +156,7 @@ $Programme = @(
     }
     @{
         Name  = "7-Zip"
+        Profil = "Office"
         ID    = "7zip.7zip"
         Pfade = @(
             "$env:ProgramFiles\7-Zip\7z.exe",
@@ -151,6 +165,7 @@ $Programme = @(
     }
     @{
         Name  = "Adobe Acrobat Reader"
+        Profil = "Office"
         ID    = "Adobe.Acrobat.Reader.64-bit"
         Pfade = @(
             "$env:ProgramFiles\Adobe\Acrobat Reader DC\Reader\AcroRd32.exe",
@@ -159,6 +174,7 @@ $Programme = @(
     }
     @{
         Name  = "VS Code"
+        Profil = "Developer"
         ID    = "Microsoft.VisualStudioCode"
         Pfade = @(
             "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe",
@@ -167,6 +183,7 @@ $Programme = @(
     }
     @{
         Name  = "Git"
+        Profil = "Developer"
         ID    = "Git.Git"
         Pfade = @(
             "$env:ProgramFiles\Git\bin\git.exe",
@@ -181,6 +198,26 @@ $PythonIDs = @{
     "3.11" = "Python.Python.3.11"
     "3.12" = "Python.Python.3.12"
     "3.13" = "Python.Python.3.13"
+}
+
+# ─── Profile selection ──────────────────────────────────────────────────────
+
+Abschnitt "Profile"
+Write-Host ""
+Write-Host "  Office:    $(($Programme | Where-Object { $_.Profil -eq 'Office' } | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor White
+Write-Host "  Developer: $(($Programme | Where-Object { $_.Profil -eq 'Developer' } | ForEach-Object { $_.Name }) -join ', '), Python" -ForegroundColor DarkGray
+Write-Host ""
+
+if ($Developer) {
+    Write-Host "  Developer tools enabled (-Developer)." -ForegroundColor Green
+} else {
+    $antwortDev = Read-Host "  Also offer the developer tools? (Y/N)"
+    $Developer  = $antwortDev -match "^[yY]$"
+}
+
+if (-not $Developer) {
+    $Programme       = @($Programme | Where-Object { $_.Profil -eq "Office" })
+    $PythonVersionen = @()
 }
 
 # ─── Check installation status ──────────────────────────────────────────────
@@ -201,13 +238,15 @@ foreach ($p in $Programme) {
     }
 }
 
-# Check Python versions
-Write-Host ""
-Write-Host "  Python versions:" -ForegroundColor White
-Write-Host ""
-
+# Check Python versions (developer profile only; $PythonVersionen is empty otherwise)
 $PyOk    = [System.Collections.ArrayList]::new()
 $PyFehlt = [System.Collections.ArrayList]::new()
+
+if ($Developer) {
+    Write-Host ""
+    Write-Host "  Python versions:" -ForegroundColor White
+    Write-Host ""
+}
 
 foreach ($ver in $PythonVersionen) {
     $gefunden = $false
@@ -287,7 +326,9 @@ if ($Fehlend.Count -gt 0) {
 $GewuenshtePython = $null
 Write-Host ""
 
-if ($PyFehlt.Count -gt 0) {
+if (-not $Developer) {
+    # Office profile: no Python
+} elseif ($PyFehlt.Count -gt 0) {
     Write-Host "  Available to install:" -ForegroundColor White
     for ($i = 0; $i -lt $PythonVersionen.Count; $i++) {
         $v = $PythonVersionen[$i]
