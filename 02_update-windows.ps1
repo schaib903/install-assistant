@@ -105,12 +105,26 @@ function Winget-Aktualisiere([string]$ID) {
     return $LASTEXITCODE
 }
 
-# Exit code 0 = installed AND a newer version is available; "not installed"
-# and "up to date" both return $NichtInstalliertCode (no match). Exit-code
-# based on purpose, so it doesn't depend on winget's localized table output.
-function Hat-Update([string]$ID) {
-    winget list --id $ID --exact --source winget --upgrade-available --accept-source-agreements 2>&1 | Out-Null
-    return ($LASTEXITCODE -eq 0)
+# One "winget upgrade" call lists every package with an update; the catalog
+# entries are picked out of that table by their ID. NOT based on exit codes:
+# "winget list --upgrade-available" returned 0 even when nothing was
+# available, which made every installed program look outdated.
+# Locale-independent: the row is split relative to the ID, not by the
+# (translated) column headers. Row layout: Name  Id  Version  Available.
+# Returns one object per catalog program with an update: Name, ID, Von, Nach.
+function Hole-Katalog-Updates {
+    $zeilen  = @(winget upgrade --source winget --accept-source-agreements 2>&1 | Out-String -Stream)
+    $treffer = @()
+    foreach ($p in $Programme) {
+        $idRegex = "(?<![\w.+-])" + [regex]::Escape($p.ID) + "(?![\w.+-])\s+[<>]?\s*(\S+)\s+(\S+)"
+        foreach ($zeile in $zeilen) {
+            if ($zeile -match $idRegex) {
+                $treffer += [pscustomobject]@{ Name = $p.Name; ID = $p.ID; Von = $Matches[1]; Nach = $Matches[2] }
+                break
+            }
+        }
+    }
+    return $treffer
 }
 
 function Hole-Aufgabe {
@@ -263,14 +277,15 @@ function Pruefe-Programme {
     }
 
     if (Get-Command winget -ErrorAction SilentlyContinue) {
-        $offen = @()
-        foreach ($p in $Programme) {
-            Write-Host "`r  Suche Programm-Updates: $($p.Name.PadRight(28))" -NoNewline -ForegroundColor DarkGray
-            if (Hat-Update $p.ID) { $offen += $p.Name }
-        }
+        Write-Host "  Suche Programm-Updates ..." -NoNewline -ForegroundColor DarkGray
+        $offen = @(Hole-Katalog-Updates)
         Write-Host ("`r" + (" " * 60) + "`r") -NoNewline
-        if ($offen.Count -gt 0) { $r += Ergebnis "Programme" "Warnung" "Updates verfügbar: $($offen -join ', ')" }
-        else                    { $r += Ergebnis "Programme" "OK" "Alle Programme sind aktuell." }
+        if ($offen.Count -gt 0) {
+            $liste = ($offen | ForEach-Object { "$($_.Name) ($($_.Von) -> $($_.Nach))" }) -join "; "
+            $r += Ergebnis "Programme" "Warnung" "Updates verfügbar: $liste"
+        } else {
+            $r += Ergebnis "Programme" "OK" "Alle Programme sind aktuell."
+        }
     } else {
         $r += Ergebnis "Programme" "Fehler" "winget fehlt - Programm-Updates sind nicht möglich."
     }
